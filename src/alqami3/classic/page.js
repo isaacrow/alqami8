@@ -317,7 +317,8 @@ async function start() {
     };
 
     engine.onError = () => {
-      setTrackingState(false, 'تعذّر فتح الكاميرا · Camera unavailable');
+      setTrackingState(false, 'اضغط «ابدأ المسح» لتشغيل الكاميرا · Tap Start Scan');
+      if ($('scanning-hud')) $('scanning-hud').style.display = 'none';
       if ($('start')) $('start').hidden = false;
     };
 
@@ -343,7 +344,8 @@ async function start() {
     });
   } catch (e) {
     console.error(e);
-    setTrackingState(false, 'تعذّر تشغيل التتبع · Tracking could not start');
+    setTrackingState(false, 'اضغط «ابدأ المسح» لتشغيل الكاميرا · Tap Start Scan');
+    if ($('scanning-hud')) $('scanning-hud').style.display = 'none';
     if ($('start')) $('start').hidden = false;
   }
 }
@@ -364,13 +366,6 @@ function populateTargets() {
   fetch(`${BASE}data/alkafeel-catalogue.json`)
     .then((r) => (r.ok ? r.json() : []))
     .then((items) => {
-      const bar = document.createElement('div');
-      bar.className = 'a3-quick-bar vision-glass';
-      const lbl = document.createElement('span');
-      lbl.textContent = 'متحف الكفيل 3D:';
-      lbl.style.cssText = 'font-size:12px;font-weight:700;white-space:nowrap;padding:0 4px;';
-      bar.append(lbl);
-
       const activateItem = async (item) => {
         if ($('targets')) $('targets').hidden = true;
         const meta = {
@@ -397,14 +392,7 @@ function populateTargets() {
         fig.querySelector('figcaption').textContent = `${item.title.ar} · 3D`;
         fig.addEventListener('click', () => activateItem(item));
         list.append(fig);
-
-        const chip = document.createElement('button');
-        chip.className = 'a3-quick-chip';
-        chip.textContent = item.title.ar.replace(/\s*\(متحف.*$/, '').replace(/\s*—.*$/, '');
-        chip.addEventListener('click', () => activateItem(item));
-        bar.append(chip);
       }
-      document.body.append(bar);
 
       publishedRecords()
         .then((records) => {
@@ -440,3 +428,5 @@ setupModalsAndControls();
 populateTargets();
 preloadInitialRdf();
 $('start')?.addEventListener('click', start);
+// Auto-start camera immediately like ALQAMI3 (falls back to Start button only if browser blocks it)
+start();

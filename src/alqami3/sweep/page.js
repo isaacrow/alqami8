@@ -345,7 +345,8 @@ async function start() {
     setTrackingState(false, 'وجّه الكاميرا إلى قطعة · Point at an object');
   } catch (e) {
     console.error(e);
-    setTrackingState(false, 'تعذّر فتح الكاميرا · Camera unavailable');
+    setTrackingState(false, 'اضغط «ابدأ المسح» لتشغيل الكاميرا · Tap Start Scan');
+    if ($('scanning-hud')) $('scanning-hud').style.display = 'none';
     if ($('start')) $('start').hidden = false;
   }
 }
@@ -358,13 +359,6 @@ function populateTargets() {
   fetch(`${BASE}data/alkafeel-catalogue.json`)
     .then((r) => (r.ok ? r.json() : []))
     .then((items) => {
-      const bar = document.createElement('div');
-      bar.className = 'a3-quick-bar vision-glass';
-      const lbl = document.createElement('span');
-      lbl.textContent = 'نشر مجسّم 360° 3D:';
-      lbl.style.cssText = 'font-size:12px;font-weight:700;white-space:nowrap;padding:0 4px;';
-      bar.append(lbl);
-
       const deployItem = async (item) => {
         if ($('targets')) $('targets').hidden = true;
         if (!activeDeployer) {
@@ -413,14 +407,7 @@ function populateTargets() {
         fig.querySelector('figcaption').textContent = `${item.title.ar} · 3D`;
         fig.addEventListener('click', () => deployItem(item));
         list.append(fig);
-
-        const chip = document.createElement('button');
-        chip.className = 'a3-quick-chip';
-        chip.textContent = item.title.ar.replace(/\s*\(متحف.*$/, '').replace(/\s*—.*$/, '');
-        chip.addEventListener('click', () => deployItem(item));
-        bar.append(chip);
       }
-      document.body.append(bar);
     })
     .catch(() => {});
 }
@@ -429,3 +416,5 @@ setupTabNavigation();
 setupModalsAndControls();
 populateTargets();
 $('start')?.addEventListener('click', start);
+// Auto-start camera immediately like ALQAMI3 (falls back to Start button only if browser blocks it)
+start();

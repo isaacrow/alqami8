@@ -203,11 +203,10 @@
         <!-- Floating Tracking Status Pill when Metadata Panel is hidden -->
         <div
           id="floating-tracking-status"
-          class="tracking-status-pill vision-glass"
-          style="position: fixed; top: 24px; left: 50%; transform: translateX(-50%); z-index: 40;"
+          class="tracking-status-pill floating-status-pill vision-glass"
         >
           <span class="status-indicator-dot"></span>
-          <span id="floating-tracking-text">اضغط «ابدأ المسح» · Tap Start Scan</span>
+          <span id="floating-tracking-text">جاري فتح الكاميرا… · Starting camera…</span>
         </div>
 
         <!-- Scanning Reticle HUD (Exact ALQAMI3) -->
@@ -218,12 +217,12 @@
             <div class="reticle-corner bl"></div>
             <div class="reticle-corner br"></div>
           </div>
-          <div class="scan-msg vision-glass"><span>Align manuscript within frame</span></div>
+          <div class="scan-msg"><span>Align manuscript within frame</span></div>
         </div>
       </div>
 
-      <!-- Start Scan Button -->
-      <button id="start" class="scan-start-btn vision-glass">
+      <!-- Fallback Start Scan Button (only shown if auto-start needs a tap) -->
+      <button id="start" class="scan-start-btn vision-glass" hidden>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 20px; height: 20px;">
           <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
           <circle cx="12" cy="13" r="4"></circle>
