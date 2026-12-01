@@ -1,10 +1,4 @@
-// alqami3's scan mode, as it was in github.com/isaacrow/alqami3, on its own page (alqami3-scan.html).
-//
-// MindAR image tracking follows five known pictures (Al-Qabasat, the Qur'an, the Kufic folio, a hand and an ALQAMI
-// artefact photo, compiled into targets/manuscript.mind). On each, a holographic 3D card with the record (read from
-// its Turtle file) and 3D hotspot pins are anchored to the page itself and move with it; on the hand, the Islamic
-// helmet stands in 3D. Tap a pin for its note. The code is alqami3's own (ar-engine.js, ar-card.js, rdf-parser.js,
-// speech.js); only this page's wiring is new.
+// Exact ALQAMI3 AR Scan Mode (from github.com/isaacrow/ALQAMI3) integrated into ALQAMI8.
 import './styles.css';
 import '../shell.css';
 import { GLTFLoader } from 'three150/examples/jsm/loaders/GLTFLoader.js';
@@ -12,13 +6,14 @@ import { AREngine } from './ar-engine.js';
 import { ARCardManager } from './ar-card.js';
 import { RDFManuscriptParser } from './rdf-parser.js';
 import { ManuscriptSpeechEngine } from './speech.js';
+import { RDFGraphVisualizer } from '../graph-visualizer.js';
 import { publishedRecords } from '../../moon/moonObjects';
 import { coverGuess, opacUrl } from '../../moon/moonApi';
 import { readRecord } from '../../moon/readRecord';
 
 const BASE = import.meta.env.BASE_URL || './';
 const HERE = `${BASE}alqami3/classic/`;
-// Per target in manuscript.mind: its record, and its picture (to show on another screen or print, to test).
+
 const TARGETS = [
   { ttl: 'model.ttl', image: 'manuscript.jpg', name: 'مخطوط القبسات · Al-Qabasat' },
   { ttl: 'quran.ttl', image: 'quran.jpg', name: 'القرآن الكريم · The Qur’an' },
@@ -28,53 +23,270 @@ const TARGETS = [
 ];
 
 const $ = (id) => document.getElementById(id);
-const status = (found, text) => {
-  $('status').classList.toggle('found', found);
-  $('status-text').textContent = text;
-};
 
 const parser = new RDFManuscriptParser();
 const speech = new ManuscriptSpeechEngine();
-let engine = null;
+const graphCanvas = $('graph-canvas');
+const graphVisualizer = graphCanvas ? new RDFGraphVisualizer(graphCanvas) : null;
 
-function showRecord(meta) {
-  if (!meta) return;
-  $('rec-title').textContent = meta.titleArabic || meta.title || '—';
-  $('rec-sub').textContent = meta.titleArabic && meta.title && meta.title !== meta.titleArabic ? meta.title : '';
-  const rows = [
-    ['المؤلف أو الصانع · Creator', meta.creator],
-    ['التاريخ · Date', meta.date],
-    ['المادة · Material', meta.material],
-    ['الحجم · Extent', meta.dimensions || meta.extent],
-    ['الجهة الحافظة · Held at', meta.publisher],
-    ['المعرّف الموحد · URI', meta.uri],
-  ].filter(([, v]) => v);
-  $('rec-rows').innerHTML = '';
-  for (const [k, v] of rows) {
-    const dt = document.createElement('dt');
-    dt.textContent = k;
-    const dd = document.createElement('dd');
-    dd.textContent = v;
-    $('rec-rows').append(dt, dd);
-  }
-  $('record').hidden = false;
+let engine = null;
+let cardManagers = [];
+let activeTargetIndex = 0;
+let rawInitialTtl = '';
+let activeHotspot = null;
+
+function setTrackingState(isFound, message) {
+  const pill = $('tracking-status');
+  const text = $('tracking-text');
+  const floatPill = $('floating-tracking-status');
+  const floatText = $('floating-tracking-text');
+  const hud = $('scanning-hud');
+
+  const msg = message || (isFound ? 'Target Tracked' : 'Scanning for manuscript');
+
+  if (pill) pill.classList.toggle('found', isFound);
+  if (text) text.textContent = msg;
+  if (floatPill) floatPill.classList.toggle('found', isFound);
+  if (floatText) floatText.textContent = msg;
+  if (hud) hud.style.display = isFound ? 'none' : 'flex';
 }
 
-function openHotspot(h) {
-  $('pin-title').textContent = h.label || '';
-  $('pin-folio').textContent = h.folio || '';
-  $('pin-text').textContent = h.description || '';
-  $('pin').hidden = false;
-  speech.speak(`${h.label}. ${h.description || ''}`, 'en');
+function showMainPanel(show) {
+  const panel = $('main-panel-container');
+  const floatPill = $('floating-tracking-status');
+  if (panel) {
+    panel.style.display = show ? 'flex' : 'none';
+    if (show) panel.classList.remove('hidden');
+  }
+  if (floatPill) {
+    floatPill.style.display = show ? 'none' : 'flex';
+  }
+}
+
+function updateUIWithMetadata(meta) {
+  if (!meta) return;
+  const titleText = meta.titleArabic || meta.title || '—';
+  if ($('top-title')) $('top-title').textContent = titleText;
+  if ($('meta-title')) $('meta-title').textContent = titleText;
+  if ($('meta-creator')) $('meta-creator').textContent = meta.creator || '—';
+  if ($('meta-date')) $('meta-date').textContent = meta.date || '—';
+  if ($('meta-extent')) $('meta-extent').textContent = meta.dimensions || meta.extent || '—';
+  if ($('meta-material')) $('meta-material').textContent = meta.material || '—';
+  if ($('meta-notes')) $('meta-notes').textContent = meta.transcriptionArabic || meta.description || '—';
+}
+
+function buildTurtleFromMeta(meta) {
+  const esc = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, ' ');
+  return `@prefix dc: <http://purl.org/dc/elements/1.1/> .
+@prefix schema: <http://schema.org/> .
+@prefix bf: <http://id.loc.gov/ontologies/bibframe/> .
+
+<${meta.uri || 'https://alqami.org/artifact/item'}>
+  dc:title "${esc(meta.titleArabic || meta.title || 'Artifact')}"@ar ;
+  dc:creator "${esc(meta.creator || '—')}" ;
+  dc:date "${esc(meta.date || '—')}" ;
+  schema:material "${esc(meta.material || '—')}" ;
+  bf:extent "${esc(meta.dimensions || meta.extent || '—')}" ;
+  dc:publisher "${esc(meta.publisher || 'ALQAMI')}" ;
+  dc:description "${esc(meta.transcriptionArabic || meta.description || '—')}"@ar .
+`;
+}
+
+async function applyMetadataRecord(meta, ttlText) {
+  if (ttlText) {
+    rawInitialTtl = ttlText;
+    if ($('ttl-code-editor')) $('ttl-code-editor').value = rawInitialTtl;
+  } else {
+    rawInitialTtl = buildTurtleFromMeta(meta);
+    if ($('ttl-code-editor')) $('ttl-code-editor').value = rawInitialTtl;
+    try {
+      await parser.parseTurtle(rawInitialTtl);
+    } catch {
+      /* ignore */
+    }
+  }
+  updateUIWithMetadata(meta);
+  if (graphVisualizer) {
+    try {
+      graphVisualizer.setData(parser.getGraphData());
+    } catch {
+      /* ignore */
+    }
+  }
+  showMainPanel(true);
+}
+
+function openHotspotModal(hs) {
+  activeHotspot = hs;
+  if ($('modal-title')) $('modal-title').textContent = hs.label || 'Feature Annotation';
+  if ($('modal-body')) {
+    $('modal-body').innerHTML = `
+      <p style="margin-bottom: 8px;"><strong>Location:</strong> <span style="color: #0a84ff;">${hs.folio || 'Region'}</span></p>
+      <p style="line-height: 1.6;">${hs.description || ''}</p>
+    `;
+  }
+  $('hotspot-modal')?.classList.add('active');
+}
+
+function setupTabNavigation() {
+  const tabBtns = document.querySelectorAll('.tab-btn');
+  const tabPanes = document.querySelectorAll('.tab-pane');
+
+  tabBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      tabBtns.forEach((b) => b.classList.remove('active'));
+      tabPanes.forEach((p) => p.classList.remove('active'));
+
+      btn.classList.add('active');
+      const tabId = btn.getAttribute('data-tab');
+      const pane = tabId ? document.getElementById(tabId) : null;
+      if (pane) pane.classList.add('active');
+
+      if (tabId === 'tab-graph' && graphVisualizer) {
+        setTimeout(() => graphVisualizer.resize(), 50);
+      }
+    });
+  });
+}
+
+function setupModalsAndControls() {
+  $('btn-close-modal')?.addEventListener('click', () => {
+    $('hotspot-modal')?.classList.remove('active');
+  });
+
+  $('btn-modal-action')?.addEventListener('click', () => {
+    if (activeHotspot) {
+      speech.speak(`${activeHotspot.label}. ${activeHotspot.description || ''}`);
+    }
+  });
+
+  // Audio Guide
+  $('btn-audio-guide')?.addEventListener('click', () => {
+    const summary = $('meta-notes')?.textContent || 'No description available.';
+    speech.toggle(summary, 'ar');
+  });
+
+  // Language Toggle
+  $('btn-lang-toggle')?.addEventListener('click', () => {
+    const btn = $('btn-lang-toggle');
+    const iconEn = btn?.querySelector('.icon-en');
+    const iconAr = btn?.querySelector('.icon-ar');
+    if (iconEn && iconAr) {
+      if (iconEn.style.display === 'none') {
+        iconEn.style.display = 'block';
+        iconAr.style.display = 'none';
+      } else {
+        iconEn.style.display = 'none';
+        iconAr.style.display = 'block';
+      }
+    }
+  });
+
+  // Theme Toggle
+  $('btn-theme-toggle')?.addEventListener('click', () => {
+    const btn = $('btn-theme-toggle');
+    const sunIcon = btn?.querySelector('.icon-sun');
+    const moonIcon = btn?.querySelector('.icon-moon');
+    document.body.classList.toggle('light-theme');
+    document.body.classList.toggle('dark-theme');
+    const isLight = document.body.classList.contains('light-theme');
+    if (sunIcon) sunIcon.style.display = isLight ? 'block' : 'none';
+    if (moonIcon) moonIcon.style.display = isLight ? 'none' : 'block';
+  });
+
+  // Snapshot
+  $('btn-snapshot')?.addEventListener('click', () => {
+    const flash = $('camera-flash');
+    if (flash) {
+      flash.classList.add('flash');
+      setTimeout(() => flash.classList.remove('flash'), 200);
+    }
+    const targetCanvas = $('ar-container')?.querySelector('canvas');
+    if (targetCanvas) {
+      const link = document.createElement('a');
+      link.download = `alqami-${Date.now()}.png`;
+      link.href = targetCanvas.toDataURL('image/png');
+      link.click();
+    }
+  });
+
+  // RDF Live Editor: Apply
+  $('btn-apply-rdf')?.addEventListener('click', async () => {
+    try {
+      const updatedTtl = $('ttl-code-editor')?.value || '';
+      const data = await parser.parseTurtle(updatedTtl);
+      updateUIWithMetadata(data.metadata);
+      const mgr = cardManagers[activeTargetIndex] || cardManagers[0];
+      if (mgr) {
+        mgr.createHolographicCard(data.metadata);
+        mgr.createHotspots(data.hotspots);
+      }
+      if (graphVisualizer) {
+        graphVisualizer.setData(parser.getGraphData());
+      }
+      alert('AR Hologram and metadata updated successfully.');
+    } catch (err) {
+      alert(`RDF Syntax Error: ${err.message}`);
+    }
+  });
+
+  // RDF Live Editor: Reset
+  $('btn-reset-rdf')?.addEventListener('click', async () => {
+    if (!rawInitialTtl) return;
+    if ($('ttl-code-editor')) $('ttl-code-editor').value = rawInitialTtl;
+    try {
+      const data = await parser.parseTurtle(rawInitialTtl);
+      updateUIWithMetadata(data.metadata);
+      const mgr = cardManagers[activeTargetIndex] || cardManagers[0];
+      if (mgr) {
+        mgr.createHolographicCard(data.metadata);
+        mgr.createHotspots(data.hotspots);
+      }
+      if (graphVisualizer) {
+        graphVisualizer.setData(parser.getGraphData());
+      }
+    } catch {
+      /* ignore */
+    }
+  });
+
+  $('show-targets')?.addEventListener('click', () => {
+    const el = $('targets');
+    if (el) el.hidden = false;
+  });
+  $('close-targets')?.addEventListener('click', () => {
+    const el = $('targets');
+    if (el) el.hidden = true;
+  });
+
+  if ($('back')) $('back').href = `${BASE}index.html`;
+  if ($('link-mode-360')) $('link-mode-360').href = `${BASE}alqami3-360.html`;
+}
+
+async function preloadInitialRdf() {
+  try {
+    const cacheBust = `?v=${Date.now()}`;
+    const data = await parser.loadFromUrl(`${HERE}data/manuscript.ttl${cacheBust}`);
+    rawInitialTtl = parser.rawTurtle;
+    if ($('ttl-code-editor')) $('ttl-code-editor').value = rawInitialTtl;
+    updateUIWithMetadata(data.metadata);
+    if (graphVisualizer) {
+      graphVisualizer.setData(parser.getGraphData());
+    }
+  } catch {
+    /* optional initial ttl */
+  }
 }
 
 async function start() {
-  $('start').hidden = true;
-  status(false, 'وجّه الكاميرا إلى إحدى الصور · Point at one of the pictures');
+  if ($('start')) $('start').hidden = true;
+  setTrackingState(false, 'Scanning for manuscript · وجّه الكاميرا إلى إحدى الصور');
   try {
-    engine = new AREngine($('ar'), `${HERE}targets/manuscript.mind`);
+    const cacheBust = `?v=${Date.now()}`;
+    engine = new AREngine($('ar-container'), `${HERE}targets/manuscript.mind${cacheBust}`);
     const { camera, renderer, anchors } = await engine.init();
-    const cards = anchors.map((a) => new ARCardManager(a.group));
+    cardManagers = anchors.map((a) => new ARCardManager(a.group));
+
     let helmet = null;
     if (anchors[3]) {
       new GLTFLoader().load(`${BASE}models/Old_Islamic_Helmet.glb`, (gltf) => {
@@ -84,131 +296,147 @@ async function start() {
         anchors[3].group.add(helmet);
       });
     }
+
     engine.onTargetFound = async (i) => {
       if (TARGETS[i]?.hidden) return;
-      status(true, `${TARGETS[i]?.name ?? i} · متابَع Tracked`);
+      activeTargetIndex = i;
+      setTrackingState(true, `${TARGETS[i]?.name ?? `Target ${i}`} · Tracked`);
       try {
-        const data = await parser.loadFromUrl(`${HERE}${TARGETS[i]?.ttl ?? TARGETS[0].ttl}`);
-        showRecord(data.metadata);
-        cards[i]?.createHolographicCard(data.metadata);
-        cards[i]?.createHotspots(data.hotspots);
+        const data = await parser.loadFromUrl(`${HERE}${TARGETS[i]?.ttl ?? TARGETS[0].ttl}${cacheBust}`);
+        await applyMetadataRecord(data.metadata, parser.rawTurtle);
+        cardManagers[i]?.createHolographicCard(data.metadata);
+        cardManagers[i]?.createHotspots(data.hotspots);
       } catch (e) {
         console.warn('Record for target', i, e);
       }
     };
+
     engine.onTargetLost = () => {
-      status(false, 'وجّه الكاميرا إلى إحدى الصور · Point at one of the pictures');
-      $('record').hidden = true;
+      setTrackingState(false, 'Scanning for manuscript · وجّه الكاميرا إلى إحدى الصور');
+      showMainPanel(false);
     };
-    engine.onError = () => status(false, 'تعذّر فتح الكاميرا · Camera unavailable');
+
+    engine.onError = () => {
+      setTrackingState(false, 'تعذّر فتح الكاميرا · Camera unavailable');
+      if ($('start')) $('start').hidden = false;
+    };
+
     let last = performance.now();
     await engine.start(() => {
       const now = performance.now();
       const dt = (now - last) / 1000;
       last = now;
-      cards.forEach((c) => c.update(dt));
+      cardManagers.forEach((c) => c.update(dt));
       if (helmet) {
         helmet.rotation.y += dt * 0.5;
         helmet.rotation.x = Math.sin(now * 0.001) * 0.1;
       }
     });
+
     renderer.domElement.addEventListener('click', (e) => {
-      for (const c of cards) {
-        const hit = c.checkRaycast(camera, e.clientX, e.clientY, renderer.domElement.clientWidth, renderer.domElement.clientHeight);
-        if (hit) return openHotspot(hit);
+      const clientX = e.changedTouches ? e.changedTouches[0].clientX : e.clientX;
+      const clientY = e.changedTouches ? e.changedTouches[0].clientY : e.clientY;
+      for (const c of cardManagers) {
+        const hit = c.checkRaycast(camera, clientX, clientY, renderer.domElement.clientWidth, renderer.domElement.clientHeight);
+        if (hit) return openHotspotModal(hit);
       }
     });
   } catch (e) {
     console.error(e);
-    status(false, 'تعذّر تشغيل التتبع · Tracking could not start');
-    $('start').hidden = false;
+    setTrackingState(false, 'تعذّر تشغيل التتبع · Tracking could not start');
+    if ($('start')) $('start').hidden = false;
   }
 }
 
-// The pictures to point at (on another screen, or printed), plus Al-Kafeel Museum 3D treasures.
-for (const t of TARGETS) {
-  if (t.hidden) continue;
-  const fig = document.createElement('figure');
-  fig.innerHTML = `<img src="${HERE}${t.image}" alt=""><figcaption></figcaption>`;
-  fig.querySelector('figcaption').textContent = t.name;
-  $('targets-list').append(fig);
+// Populate Pictures modal with ALQAMI3 targets + Al-Kafeel 3D + mooon.site items
+function populateTargets() {
+  const list = $('targets-list');
+  if (!list) return;
+
+  for (const t of TARGETS) {
+    if (t.hidden) continue;
+    const fig = document.createElement('figure');
+    fig.innerHTML = `<img src="${HERE}${t.image}" alt=""><figcaption></figcaption>`;
+    fig.querySelector('figcaption').textContent = t.name;
+    list.append(fig);
+  }
+
+  fetch(`${BASE}data/alkafeel-catalogue.json`)
+    .then((r) => (r.ok ? r.json() : []))
+    .then((items) => {
+      const bar = document.createElement('div');
+      bar.className = 'a3-quick-bar vision-glass';
+      const lbl = document.createElement('span');
+      lbl.textContent = 'متحف الكفيل 3D:';
+      lbl.style.cssText = 'font-size:12px;font-weight:700;white-space:nowrap;padding:0 4px;';
+      bar.append(lbl);
+
+      const activateItem = async (item) => {
+        if ($('targets')) $('targets').hidden = true;
+        const meta = {
+          titleArabic: item.title.ar,
+          title: item.title.en,
+          creator: item.creator?.ar,
+          date: item.period?.ar,
+          material: item.details?.material?.ar,
+          dimensions: item.details?.dimensions,
+          publisher: item.institution?.ar,
+          uri: item.uri,
+          transcriptionArabic: item.description?.ar || item.title.ar,
+        };
+        setTrackingState(true, `${item.title.ar} · متحف الكفيل 3D`);
+        await applyMetadataRecord(meta, null);
+        speech.speak(item.description?.ar || item.title.ar, 'ar');
+      };
+
+      for (const item of items) {
+        const fig = document.createElement('figure');
+        fig.style.cursor = 'pointer';
+        const imgUrl = `${BASE}${item.image.replace(/^\.?\//, '')}`;
+        fig.innerHTML = `<img src="${imgUrl}" loading="lazy" alt=""><figcaption></figcaption>`;
+        fig.querySelector('figcaption').textContent = `${item.title.ar} · 3D`;
+        fig.addEventListener('click', () => activateItem(item));
+        list.append(fig);
+
+        const chip = document.createElement('button');
+        chip.className = 'a3-quick-chip';
+        chip.textContent = item.title.ar.replace(/\s*\(متحف.*$/, '').replace(/\s*—.*$/, '');
+        chip.addEventListener('click', () => activateItem(item));
+        bar.append(chip);
+      }
+      document.body.append(bar);
+
+      publishedRecords()
+        .then((records) => {
+          for (const r of records) {
+            const ar = readRecord(r, 'ar');
+            const en = readRecord(r, 'en');
+            const img = en.coverUrl || coverGuess(r.id);
+            const fig = document.createElement('figure');
+            fig.style.cursor = 'pointer';
+            fig.innerHTML = `<img src="${img}" loading="lazy" alt=""><figcaption></figcaption>`;
+            fig.querySelector('figcaption').textContent = `${ar.title || en.title || r.id} · mooon.site`;
+            fig.addEventListener('click', () =>
+              activateItem({
+                title: { ar: ar.title || en.title || r.id, en: en.title || ar.title || r.id },
+                creator: { ar: ar.responsibility || ar.contributors[0]?.label },
+                period: { ar: ar.date || en.date },
+                details: { dimensions: en.dimensions },
+                institution: { ar: ar.holder || 'mooon.site' },
+                uri: opacUrl(r.id),
+                description: { ar: ar.summary || ar.title },
+              })
+            );
+            list.append(fig);
+          }
+        })
+        .catch(() => {});
+    })
+    .catch(() => {});
 }
-fetch(`${BASE}data/alkafeel-catalogue.json`)
-  .then((r) => (r.ok ? r.json() : []))
-  .then((items) => {
-    // Also add an on-screen floating quick-test bar at the bottom of alqami3-scan.html
-    const bar = document.createElement('div');
-    bar.style.cssText =
-      'position:fixed;left:12px;right:12px;bottom:84px;z-index:25;display:flex;gap:6px;overflow-x:auto;padding:6px 10px;border-radius:999px;background:rgba(12,10,9,0.78);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,0.16);scrollbar-width:none;';
-    const lbl = document.createElement('span');
-    lbl.textContent = 'متحف الكفيل 3D:';
-    lbl.style.cssText = 'color:#ffd60a;font-size:11.5px;font-weight:700;white-space:nowrap;align-self:center;padding:0 4px;';
-    bar.append(lbl);
 
-    const activateItem = (item) => {
-      $('targets').hidden = true;
-      showRecord({
-        titleArabic: item.title.ar,
-        title: item.title.en,
-        creator: item.creator?.ar,
-        date: item.period?.ar,
-        material: item.details?.material?.ar,
-        dimensions: item.details?.dimensions,
-        publisher: item.institution?.ar,
-        uri: item.uri,
-      });
-      status(true, `${item.title.ar} · متحف الكفيل 3D`);
-      speech.speak(item.description?.ar || item.title.ar, 'ar');
-    };
-
-    for (const item of items) {
-      const fig = document.createElement('figure');
-      fig.style.cursor = 'pointer';
-      const imgUrl = `${BASE}${item.image.replace(/^\.?\//, '')}`;
-      fig.innerHTML = `<img src="${imgUrl}" loading="lazy" alt=""><figcaption></figcaption>`;
-      fig.querySelector('figcaption').textContent = `${item.title.ar} · 3D`;
-      fig.addEventListener('click', () => activateItem(item));
-      $('targets-list').append(fig);
-
-      const chip = document.createElement('button');
-      chip.textContent = item.title.ar.replace(/\s*\(متحف.*$/, '').replace(/\s*—.*$/, '');
-      chip.style.cssText =
-        'flex-shrink:0;height:28px;padding:0 11px;border-radius:999px;background:rgba(255,255,255,0.14);color:#fff;border:1px solid rgba(255,255,255,0.18);font-size:11.5px;cursor:pointer;white-space:nowrap;';
-      chip.addEventListener('click', () => activateItem(item));
-      bar.append(chip);
-    }
-    document.body.append(bar);
-
-    // Also append all mooon.site records & covers to "Pictures it tracks"
-    publishedRecords()
-      .then((records) => {
-        for (const r of records) {
-          const ar = readRecord(r, 'ar');
-          const en = readRecord(r, 'en');
-          const img = en.coverUrl || coverGuess(r.id);
-          const fig = document.createElement('figure');
-          fig.style.cursor = 'pointer';
-          fig.innerHTML = `<img src="${img}" loading="lazy" alt=""><figcaption></figcaption>`;
-          fig.querySelector('figcaption').textContent = `${ar.title || en.title || r.id} · mooon.site`;
-          fig.addEventListener('click', () =>
-            activateItem({
-              title: { ar: ar.title || en.title || r.id, en: en.title || ar.title || r.id },
-              creator: { ar: ar.responsibility || ar.contributors[0]?.label },
-              period: { ar: ar.date || en.date },
-              details: { dimensions: en.dimensions },
-              institution: { ar: ar.holder || 'mooon.site' },
-              uri: opacUrl(r.id),
-              description: { ar: ar.summary || ar.title },
-            })
-          );
-          $('targets-list').append(fig);
-        }
-      })
-      .catch(() => {});
-  })
-  .catch(() => {});
-$('start').addEventListener('click', start);
-$('show-targets').addEventListener('click', () => ($('targets').hidden = false));
-$('close-targets').addEventListener('click', () => ($('targets').hidden = true));
-$('close-pin').addEventListener('click', () => ($('pin').hidden = true));
-$('back').href = `${BASE}index.html`;
+setupTabNavigation();
+setupModalsAndControls();
+populateTargets();
+preloadInitialRdf();
+$('start')?.addEventListener('click', start);
