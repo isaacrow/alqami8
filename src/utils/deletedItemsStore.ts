@@ -7,8 +7,6 @@
  * - Broadcasts `alqami:deleted-changed` + `storage` events so all tabs stay in sync.
  */
 
-import { getMoonSession } from '../moon/moonAuth';
-
 const STORAGE_KEY = 'alqami.deleted.v1';
 const IDB_NAME = 'alqami-user-state';
 const IDB_STORE = 'favorites';
@@ -36,8 +34,7 @@ function getBackendDeletedUrl(): string | null {
 }
 
 function getOwnerKey(): string {
-  const session = getMoonSession();
-  return session?.user?.id || 'isaac-owner';
+  return 'public';
 }
 
 function readLocalDeleted(): DeletedItemsState | null {

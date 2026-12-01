@@ -155,10 +155,8 @@ export function useAllScanArtifacts(): AlqamiArtifact[] {
         .catch(() => {});
     };
     load();
-    window.addEventListener('alqami:moon-auth-changed', load);
     return () => {
       live = false;
-      window.removeEventListener('alqami:moon-auth-changed', load);
     };
   }, []);
 

@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Aperture,
@@ -26,7 +26,6 @@ import {
 } from 'lucide-react';
 import { ALQAMI_ARTIFACTS, AlqamiArtifact } from '../data/alqamiArtifacts';
 import { useAllScanArtifacts } from '../moon/moonObjects';
-import { getMoonSession, MoonSession } from '../moon/moonAuth';
 import { CodeReader } from '../scan/codeReader';
 import { resolveCode } from '../scan/resolveCode';
 import { FlowTracker } from '../scan/flowTracker';
@@ -51,20 +50,10 @@ import {
 import { Hologram3DCanvas } from './Hologram3DCanvas';
 import './museumLens.css';
 
-const AlqamiLoginScreen = lazy(() => import('../components/login/AlqamiLoginScreen'));
-
 type Lang = 'ar' | 'en';
 type DrawerKind = 'none' | 'teach' | 'catalog' | 'settings';
 
 export const MuseumLensApp: React.FC = () => {
-  // Isaac-only owner auth gate
-  const [ownerSession, setOwnerSession] = useState<MoonSession | null>(() => getMoonSession());
-  useEffect(() => {
-    const sync = () => setOwnerSession(getMoonSession());
-    window.addEventListener('alqami:moon-auth-changed', sync);
-    return () => window.removeEventListener('alqami:moon-auth-changed', sync);
-  }, []);
-
   const [lang, setLang] = useState<Lang>(() => {
     try {
       return (localStorage.getItem('alqami_lang') as Lang) || 'ar';
@@ -206,9 +195,8 @@ export const MuseumLensApp: React.FC = () => {
     setTrackedBox({ cx: 0.5, cy: 0.45, w: 0.52, h: 0.42 });
   }, []);
 
-  // 1. Start live camera stream (only after owner auth passes)
+  // 1. Start live camera stream
   useEffect(() => {
-    if (!ownerSession) return;
     let alive = true;
     setCameraState('starting');
     setTorchOn(false);
@@ -270,7 +258,7 @@ export const MuseumLensApp: React.FC = () => {
       streamRef.current = null;
       stopSpeaking();
     };
-  }, [facingMode, ownerSession]);
+  }, [facingMode]);
 
   // Toggle hardware flashlight / torch
   const toggleTorch = async () => {
@@ -288,7 +276,6 @@ export const MuseumLensApp: React.FC = () => {
   // 2. Initialize MuseumSightEngine (iOS-safe WASM INT8 + Desktop WebGPU with automatic fallback)
   //    + Continuous Multi-Scale Visual Loop + Live QR Loop + 60fps FlowTracker
   useEffect(() => {
-    if (!ownerSession) return;
     let disposed = false;
     let sightTimer = 0;
     let qrTimer = 0;
@@ -422,7 +409,7 @@ export const MuseumLensApp: React.FC = () => {
       void engine.dispose();
       engineRef.current = null;
     };
-  }, [ownerSession, drawer, lockResult, refreshTaughtList]);
+  }, [drawer, lockResult, refreshTaughtList]);
 
   // 3. Center Shutter — Deep Real-Life Object Identification (5-crop DINOv2 Ensemble + Gemini Vision Curator!)
   const handleDeepScan = async (explicitSource?: HTMLImageElement | HTMLVideoElement) => {
@@ -625,27 +612,6 @@ export const MuseumLensApp: React.FC = () => {
       )
       .slice(0, 48);
   }, [allArtifacts, catalogSearch]);
-
-  // Strict Isaac-only auth check
-  if (!ownerSession) {
-    return (
-      <Suspense
-        fallback={
-          <div className="fixed inset-0 bg-[#06070a] flex items-center justify-center text-white text-sm">
-            Loading Alqami…
-          </div>
-        }
-      >
-        <AlqamiLoginScreen
-          initialLang={lang}
-          session={ownerSession}
-          locked={true}
-          onSessionChange={(next) => setOwnerSession(next)}
-          onClose={() => setOwnerSession(getMoonSession())}
-        />
-      </Suspense>
-    );
-  }
 
   const sourceBadgeLabel = (src: MuseumScanResult['source']) => {
     if (src === 'dinov2') return t('بصمة DINOv2 البصرية', 'DINOv2 Visual Match');

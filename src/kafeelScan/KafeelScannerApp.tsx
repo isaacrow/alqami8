@@ -25,7 +25,6 @@ import {
 } from 'lucide-react';
 import { ALQAMI_ARTIFACTS, AlqamiArtifact } from '../data/alqamiArtifacts';
 import { useAllScanArtifacts } from '../moon/moonObjects';
-import { MoonLoginButton } from '../moon/MoonLoginModal';
 import { SightRecognizer } from '../recognize/recognizer';
 import { CodeReader } from '../scan/codeReader';
 import { resolveCode } from '../scan/resolveCode';
@@ -980,7 +979,6 @@ export const KafeelScannerApp: React.FC = () => {
             <Search className="w-4 h-4 text-[#FFD60A]" />
             <span>{t(`الفهرس (${allScanArtifacts.length})`, `Catalogue (${allScanArtifacts.length})`)}</span>
           </button>
-          <MoonLoginButton lang={lang} compact />
           <button
             onClick={() => setLang(isAr ? 'en' : 'ar')}
             className="w-10 h-10 rounded-full bg-black/55 hover:bg-white/20 border border-white/20 text-[12px] font-bold"

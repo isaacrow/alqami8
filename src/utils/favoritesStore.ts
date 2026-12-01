@@ -4,13 +4,10 @@
  * - Immediately saves every favorited artifact ID to BOTH `localStorage` and `IndexedDB`
  *   so favorites persist across reloads, restarts, and offline use until explicitly removed.
  * - Automatically syncs with the ALQAMI backend Worker (`GET/PUT /favorites`) when configured
- *   (via `VITE_FAVORITES_API_URL` or `localStorage.getItem('alqami.worker.url')`),
- *   keyed by the signed-in owner account (`isaac-owner`).
+ *   (via `VITE_FAVORITES_API_URL` or `localStorage.getItem('alqami.worker.url')`).
  * - Broadcasts `alqami:favorites-changed` + `storage` events so all open pages
  *   (`index.html`, `object.html`, `kafeel-scan.html`) stay in sync instantly.
  */
-
-import { getMoonSession } from '../moon/moonAuth';
 
 const STORAGE_KEY = 'alqami.favorites.v1';
 const IDB_NAME = 'alqami-user-state';
@@ -39,8 +36,7 @@ function getBackendFavoritesUrl(): string | null {
 }
 
 function getOwnerKey(): string {
-  const session = getMoonSession();
-  return session?.user?.id || 'isaac-owner';
+  return 'public';
 }
 
 function readLocalFavorites(): FavoritesState | null {
