@@ -2,6 +2,7 @@
 import './styles.css';
 import '../shell.css';
 import { GLTFLoader } from 'three150/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three150/examples/jsm/loaders/DRACOLoader.js';
 import { AREngine } from './ar-engine.js';
 import { ARCardManager } from './ar-card.js';
 import { RDFManuscriptParser } from './rdf-parser.js';
@@ -282,14 +283,21 @@ async function start() {
   if ($('start')) $('start').hidden = true;
   setTrackingState(false, 'Scanning for manuscript · وجّه الكاميرا إلى إحدى الصور');
   try {
+    // ALQAMI3's styles.css hides #ar-container by default; MindAR measures the container to size the camera video,
+    // so it must be visible (and laid out) BEFORE init, or the camera renders at 0x0 (black screen).
+    const arContainer = $('ar-container');
+    arContainer.style.display = 'block';
+    void arContainer.offsetHeight;
     const cacheBust = `?v=${Date.now()}`;
-    engine = new AREngine($('ar-container'), `${HERE}targets/manuscript.mind${cacheBust}`);
+    engine = new AREngine(arContainer, `${HERE}targets/manuscript.mind${cacheBust}`);
     const { camera, renderer, anchors } = await engine.init();
     cardManagers = anchors.map((a) => new ARCardManager(a.group));
 
     let helmet = null;
     if (anchors[3]) {
-      new GLTFLoader().load(`${BASE}models/Old_Islamic_Helmet.glb`, (gltf) => {
+      const draco = new DRACOLoader();
+      draco.setDecoderPath(`${BASE}draco/`);
+      new GLTFLoader().setDRACOLoader(draco).load(`${BASE}models/Old_Islamic_Helmet.glb`, (gltf) => {
         helmet = gltf.scene;
         helmet.scale.set(3.5, 3.5, 3.5);
         helmet.position.set(0, 0, 0.2);
