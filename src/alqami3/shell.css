@@ -38,9 +38,9 @@ body.light-theme .vision-glass {
   text-shadow: none;
 }
 
-/* Camera & AR stage layering — make sure live video fills screen cleanly */
+/* Camera & AR stage layering — keep background transparent so MindAR video (z-index) is never buried */
 #bg-layer {
-  background: #000;
+  background: transparent !important;
 }
 
 #ar-container {
@@ -50,15 +50,20 @@ body.light-theme .vision-glass {
   height: 100%;
   display: block;
   overflow: hidden;
+  background: transparent !important;
 }
 
-#ar-container video,
+/* Override MindAR's inline z-index: -2 so the live camera video is never painted behind body/bg-layer */
+#ar-container video {
+  z-index: 0 !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  display: block !important;
+}
+
 #ar-container canvas {
-  position: absolute !important;
-  inset: 0;
-  width: 100% !important;
-  height: 100% !important;
-  object-fit: cover !important;
+  z-index: 1 !important;
+  background: transparent !important;
 }
 
 #closedset-container {
@@ -68,6 +73,7 @@ body.light-theme .vision-glass {
   height: 100%;
   overflow: hidden;
   display: block;
+  background: transparent !important;
 }
 
 #closedset-video,
@@ -80,11 +86,17 @@ body.light-theme .vision-glass {
 }
 
 #closedset-video {
+  z-index: 0;
   object-fit: cover;
 }
 
 #closedset-canvas {
+  z-index: 1;
   pointer-events: none;
+}
+
+#closedset-xr-overlay {
+  z-index: 2;
 }
 
 /* Keep status indicator dot perfectly round */

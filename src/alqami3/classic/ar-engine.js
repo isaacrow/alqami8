@@ -33,6 +33,7 @@ export class AREngine {
       });
 
       const { renderer, scene, camera } = this.mindarThree;
+      renderer.setClearColor(0x000000, 0);
 
       if (renderer.outputEncoding !== undefined) {
         renderer.outputEncoding = THREE.sRGBEncoding;
@@ -101,6 +102,25 @@ export class AREngine {
     try {
       await this.mindarThree.start();
       this.isRunning = true;
+
+      // Ensure MindAR's injected <video> stays visible above black page backgrounds and plays on iOS Safari
+      const video = this.container.querySelector('video');
+      if (video) {
+        video.setAttribute('playsinline', '');
+        video.setAttribute('webkit-playsinline', '');
+        video.setAttribute('autoplay', '');
+        video.muted = true;
+        video.style.zIndex = '0';
+        video.style.opacity = '1';
+        video.style.visibility = 'visible';
+        video.style.display = 'block';
+        video.play().catch(() => {});
+        const resumeVideo = () => {
+          if (video.paused) video.play().catch(() => {});
+        };
+        document.addEventListener('touchstart', resumeVideo, { once: true, passive: true });
+        document.addEventListener('click', resumeVideo, { once: true });
+      }
 
       // Start the official Three.js animation render loop
       const { renderer, scene, camera } = this.mindarThree;
