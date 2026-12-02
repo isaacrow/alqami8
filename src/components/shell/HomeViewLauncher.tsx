@@ -1,39 +1,5 @@
 import React, { useState } from 'react';
-import {
-  Wifi,
-  BatteryCharging,
-  Users,
-  Mountain,
-  AppWindow,
-  Layers,
-  Bell,
-  Search,
-  Landmark,
-  ScanLine,
-  Images,
-  Rotate3d,
-  Feather,
-  Swords,
-  Mic,
-  QrCode,
-  Folder,
-  X,
-  Zap,
-  Bot,
-  Palette,
-  Globe,
-  Sparkles,
-  Compass,
-  StickyNote,
-  Box,
-  MessageCircle,
-  MapPin,
-  Monitor,
-  Eye,
-  Crosshair,
-  Aperture,
-  type LucideIcon,
-} from 'lucide-react';
+import { Wifi, BatteryCharging, Users, Mountain, AppWindow, Layers, Bell, Search, Landmark, ScanLine, Images, Rotate3d, Feather, Swords, Mic, QrCode, Folder, X, Zap, Bot, Palette, Globe, Sparkles, Compass, StickyNote, Box, MessageCircle, MapPin, Monitor, Eye, Crosshair, Aperture, type LucideIcon, Puzzle } from 'lucide-react';
 import { AppId } from '../../types/spatial';
 import { spatialSound } from '../../utils/spatialSound';
 import { morph, navigateFrom, shrinkAway } from './viewTransition';
@@ -73,6 +39,7 @@ const MAIN: HomeAppItem[] = [
   { key: 'jawahiri', href: './jawahiri.html', ar: 'الجواهري', en: 'al-Jawahiri', bg: 'radial-gradient(circle at 50% 30%, #6b5536, #1a140c)', Icon: Feather },
   { key: 'mutanabbi', href: './mutanabbi.html', ar: 'المتنبي', en: 'al-Mutanabbi', bg: 'radial-gradient(circle at 50% 30%, #7a5a2e, #1a1209)', Icon: Swords },
   { key: 'memories', href: './memories.html', ar: 'ذكريات', en: 'Memories', bg: 'linear-gradient(180deg, #1e3a8a 0%, #0b1530 100%)', Icon: Sparkles },
+  { key: 'play', href: './play.html', ar: 'العب واكتشف', en: 'Play and discover', bg: 'linear-gradient(135deg, #d9b061 0%, #7c4a12 100%)', Icon: Puzzle },
   { key: 'waili', href: './waili.html', ar: 'الوائلي', en: 'al-Waili', bg: 'radial-gradient(circle at 50% 30%, #4a3a2a, #120d08)', Icon: Mic },
   { key: 'labels', href: './labels.html', ar: 'ملصقات QR', en: 'QR labels', bg: 'linear-gradient(180deg, #f8fafc 0%, #94a3b8 100%)', Icon: QrCode },
 ];
